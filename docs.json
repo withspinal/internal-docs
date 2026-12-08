@@ -55,6 +55,12 @@
             "pages": [
               "product/collection-desks"
             ]
+          },
+          {
+            "group": "Access",
+            "pages": [
+              "product/sign-in-and-access"
+            ]
           }
         ]
       },

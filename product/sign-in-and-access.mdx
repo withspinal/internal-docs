@@ -1,0 +1,134 @@
+---
+title: "Sign-in and access"
+sidebarTitle: "Sign-in and access"
+description: "Who can sign in to a customer's Spinal, what each person can see and do, and what support changes to add or remove someone"
+icon: "user-lock"
+---
+
+Read this page before you onboard a customer or handle a request to add or remove one of
+their users. After it you will know which system decides who gets in, and whether the
+change belongs in Auth0, in the customer's ERP, or nowhere at all.
+
+## Every sign-in passes two checks
+
+Auth0 checks first, then the Spinal backend.
+
+1. Auth0 confirms who the person is and that they belong to the customer's Auth0
+   Organization. Someone who is not a member never reaches Spinal.
+2. The backend looks up the customer's group by the Organization's id, stored in
+   `groups.auth0_org_id`. If no group has that id, the sign-in is refused. Otherwise the
+   group's sign-in policy decides whether the person gets in and what they can do.
+
+The backend creates the person's user record on their first sign-in, keyed on their Auth0
+identity. Never create a user record by hand. The Auth0 id does not exist until the person
+signs in, and a record that already holds their email address under a different identity
+makes the backend refuse them.
+
+## The first person to sign in becomes the group admin
+
+The first person to sign in to a group that has no admin becomes its group admin. This
+happens under both sign-in policies, and it is permanent. Make sure the customer's owner is
+the first to sign in.
+
+A group admin sees and acts on every business unit in the group and can change the group's
+settings, such as connected mailboxes, desks and teams.
+
+## The sign-in policy decides everyone after that
+
+Each group has one sign-in policy, stored in `groups.sign_in_policy`. Choose it by asking
+one question: does the customer's ERP send Spinal a list of its users and the business
+units each one works in? That list is the roster.
+
+| | `erp_roster` | `all_admins` |
+|---|---|---|
+| Use it when | The ERP sends a roster | The ERP has no roster |
+| Who gets in | People on the roster, people invited to a team, and anyone who already has access | Every member of the Auth0 Organization |
+| What they get | Access to the business units the roster lists for them | Group admin |
+| Who decides | The ERP | Membership of the Auth0 Organization |
+
+Spinal loads a roster from Oracle Fusion only. For a customer on any other ERP, use
+`all_admins`.
+
+`erp_roster` is the default for a new group, and no screen in the app changes the policy.
+Set it in the database when you create the group.
+
+### `erp_roster`: the ERP decides
+
+The ERP import loads the roster as one row per person, business unit and role. At each
+sign-in the backend matches the person's email address against the roster and gives them
+access to every business unit it lists for them. Support adds nothing in Spinal for these
+people. They still have to pass Auth0, as members of the Organization or through a
+connection that adds members automatically.
+
+The roster updates a person's access at their next sign-in:
+
+- A business unit added to their listing is granted.
+- A business unit removed from their listing is taken away, as long as the roster still
+  lists them for at least one other business unit.
+- If they drop off the roster entirely, they keep the access they had. The ERP feed leaves
+  out many people who still work there, such as anyone without an email address in the
+  ERP, so the backend never treats a missing person as a removal.
+
+Someone who is not on the roster, not on a team and holds no access is refused.
+
+### `all_admins`: Auth0 membership decides
+
+Everyone the Auth0 Organization lets through becomes a group admin. The one exception is a
+person who is already on a team in the group. They keep view-only access and are not
+promoted.
+
+Under this policy the Organization's member list is the group's access list. To add someone,
+add them to the Organization in the Auth0 dashboard (**Organizations**, then the customer,
+then **Members**), or send them an invitation from the same page. On their first sign-in the
+backend creates their user record and makes them a group admin. Nobody touches the
+database.
+
+Customers cannot add a full-access colleague themselves. The only invitation inside the app
+is the view-only team invitation, so a request for another admin comes to support.
+
+Do not turn on automatic membership for a connection on an `all_admins` group unless that
+connection only admits the customer's own Microsoft tenant. Everyone it adds becomes a
+group admin.
+
+Switching a group from `all_admins` back to `erp_roster` takes away the admin access the
+policy gave, at each person's next sign-in. The first admin keeps theirs. To take it away
+at once, also delete the group's rows in `user_scope_grants` whose `source` is
+`SIGN_IN_POLICY`.
+
+## View-only access through teams
+
+A group admin gives people view-only access to chosen business units from **Settings**,
+**Organisation**, **Teams**. It is for people who are not in the ERP but need to look at the
+data, such as legal or reporting staff. Team members can see the team's business units.
+They cannot approve, send or change anything.
+
+The admin adds an email address with **Invite by email** and can set a date when the access
+ends. If the environment has the Auth0 Management API configured (`AUTH0_TENANT_DOMAIN`,
+`AUTH0_MGMT_CLIENT_ID` and `AUTH0_MGMT_CLIENT_SECRET`), the app also sends an Auth0
+invitation to the group's Organization. Without those settings no invitation goes out, so add
+the person to the Organization in the Auth0 dashboard. When they sign in, the backend links
+them to the team by email address.
+
+## Removing someone
+
+No screen in the app removes a person's access, and the backend never deletes it outside a
+sign-in. To remove someone under either policy, remove them from the customer's Auth0
+Organization. They cannot sign in again, and their current session lasts until it expires.
+Their access stays in the database, unused.
+
+If a connection adds members to the Organization automatically, removing someone does not
+stick, because their next sign-in adds them back. Block the user in Auth0 instead.
+
+## What support does
+
+| Request | `erp_roster` group | `all_admins` group |
+|---|---|---|
+| Onboard the customer | Create the group with the Organization id and the policy, then have the owner sign in first | Same |
+| Give someone full access | Nothing in Spinal. Make sure they can pass Auth0. The roster decides what they see | Add them to the Auth0 Organization |
+| Give someone view-only access | The customer's admin invites them from **Teams** | Same |
+| Remove someone | Remove them from the Auth0 Organization | Same |
+| Someone is refused at sign-in | Check their sign-in email matches their email on the roster, or that they are on a team | Check they are a member of the Organization |
+
+Under either policy, a refusal can also mean the person signed in before with a different
+account that uses the same email address, such as a Google account instead of their
+Microsoft one. Ask them to sign in the way they did the first time.
